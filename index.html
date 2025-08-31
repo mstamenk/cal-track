@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CalTrack — private calorie & weight tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['ui-sans-serif','system-ui','-apple-system','Segoe UI','Roboto','Helvetica','Arial','Noto Sans','sans-serif'] },
+          boxShadow: { soft: '0 10px 30px -12px rgba(0,0,0,0.25)' }
+        }
+      }
+    }
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen">
+  <div class="max-w-5xl mx-auto p-4 sm:p-6">
+    <!-- Header -->
+    <header class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div>
+        <h1 class="text-3xl font-semibold tracking-tight">CalTrack</h1>
+        <p class="text-sm text-slate-600">Private, ad‑free calorie & weight tracker. Data stays in your browser. Export/Import to sync devices.</p>
+      </div>
+      <div class="flex gap-2">
+        <button id="btnSettings" class="px-3 py-2 rounded-xl bg-slate-900 text-white hover:opacity-90 shadow-soft">Settings</button>
+        <button id="btnExport" class="px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100">Export</button>
+        <label class="px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 cursor-pointer">
+          Import<input type="file" id="fileImport" accept="application/json" class="hidden" />
+        </label>
+      </div>
+    </header>
+
+    <!-- Quick add today -->
+    <section class="mt-6 grid gap-4">
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+        <div class="md:col-span-5">
+          <label class="block text-sm font-medium text-slate-700">Food / note</label>
+          <input id="qaName" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-slate-300" placeholder="e.g., Chicken bowl" />
+        </div>
+        <div class="md:col-span-3">
+          <label class="block text-sm font-medium text-slate-700">Calories</label>
+          <input id="qaCals" type="number" inputmode="decimal" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-slate-300" placeholder="e.g., 520" />
+        </div>
+        <div class="md:col-span-2">
+          <label class="block text-sm font-medium text-slate-700">Date</label>
+          <input id="qaDate" type="date" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-slate-300" />
+        </div>
+        <div class="md:col-span-2 flex gap-2">
+          <button id="btnQuickAdd" class="w-full px-3 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700">Add</button>
+          <button id="btnFoodLib" class="px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100">Food lib</button>
+        </div>
+      </div>
+      <p class="text-xs text-slate-500">Tip: If you don't know calories, click <span class="underline cursor-pointer" id="openEstimator">Estimator</span> or ask ChatGPT, then store it in your Food Library for one‑tap reuse.</p>
+    </section>
+
+    <!-- Today card and list -->
+    <section class="mt-4 grid gap-4 md:grid-cols-2">
+      <div class="rounded-2xl bg-white border border-slate-200 p-4 shadow-soft">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-lg font-medium">Today</h2>
+          <div class="text-sm text-slate-600" id="todayTotals">0 kcal</div>
+        </div>
+        <ul id="todayList" class="divide-y divide-slate-100"></ul>
+      </div>
+      <div class="rounded-2xl bg-white border border-slate-200 p-4 shadow-soft">
+        <h2 class="text-lg font-medium mb-3">Last 14 days — calories</h2>
+        <canvas id="calChart" height="200"></canvas>
+      </div>
+    </section>
+
+    <!-- Weight + projection -->
+    <section class="mt-4 grid gap-4 md:grid-cols-2">
+      <div class="rounded-2xl bg-white border border-slate-200 p-4 shadow-soft">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-lg font-medium">Weight</h2>
+          <div class="flex gap-2">
+            <input id="wDate" type="date" class="px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-slate-300" />
+            <input id="wVal" type="number" inputmode="decimal" step="0.1" class="w-28 px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-slate-300" placeholder="kg" />
+            <button id="btnAddWeight" class="px-3 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700">Add</button>
+          </div>
+        </div>
+        <canvas id="weightChart" height="200"></canvas>
+      </div>
+
+      <div class="rounded-2xl bg-white border border-slate-200 p-4 shadow-soft">
+        <h2 class="text-lg font-medium mb-2">Stats</h2>
+        <div id="stats" class="text-sm text-slate-700 grid grid-cols-2 gap-y-2">
+          <!-- filled by JS -->
+        </div>
+        <div class="mt-4 text-xs text-slate-500">
+          Predicted weight uses Mifflin‑St Jeor TDEE and converts daily calorie balance to kg via ~7700 kcal/kg. This is a rough model—real-world weight fluctuates.
+        </div>
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="mt-10 text-xs text-slate-500 text-center">
+      Made for you • Data never leaves your browser • <a href="#" id="aboutLink" class="underline">About & help</a>
+    </footer>
+  </div>
+
+  <!-- Settings modal -->
+  <div id="settingsModal" class="fixed inset-0 bg-black/40 hidden items-center justify-center p-4">
+    <div class="w-full max-w-xl rounded-2xl bg-white p-5 shadow-soft">
+      <div class="flex items-start justify-between mb-3">
+        <h3 class="text-xl font-semibold">Settings</h3>
+        <button class="text-slate-500" onclick="toggleModal('settingsModal',false)">✕</button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label class="block text-sm font-medium">Sex</label>
+          <select id="sSex" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
+            <option value="male">Male</option>
+            <option value="female">Female</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-sm font-medium">Age (years)</label>
+          <input id="sAge" type="number" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium">Height (cm)</label>
+          <input id="sHeight" type="number" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium">Current weight (kg)</label>
+          <input id="sWeight" type="number" step="0.1" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium">Activity</label>
+          <select id="sActivity" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
+            <option value="1.2">Sedentary (x1.2)</option>
+            <option value="1.375">Light (x1.375)</option>
+            <option value="1.55">Moderate (x1.55)</option>
+            <option value="1.725">Very active (x1.725)</option>
+            <option value="1.9">Athlete (x1.9)</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-sm font-medium">Target min (kcal)</label>
+            <input id="sTargetMin" type="number" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium">Target max (kcal)</label>
+            <input id="sTargetMax" type="number" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white" />
+          </div>
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-sm font-medium">TDEE override (optional)</label>
+          <input id="sTDEE" type="number" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white" placeholder="If set, prediction uses this instead of formula" />
+        </div>
+      </div>
+      <div class="mt-5 flex justify-end gap-2">
+        <button class="px-3 py-2 rounded-xl border border-slate-200" onclick="toggleModal('settingsModal',false)">Cancel</button>
+        <button id="btnSaveSettings" class="px-3 py-2 rounded-xl bg-slate-900 text-white">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Food library modal -->
+  <div id="foodModal" class="fixed inset-0 bg-black/40 hidden items-center justify-center p-4">
+    <div class="w-full max-w-2xl rounded-2xl bg-white p-5 shadow-soft">
+      <div class="flex items-start justify-between mb-3">
+        <h3 class="text-xl font-semibold">Food library</h3>
+        <button class="text-slate-500" onclick="toggleModal('foodModal',false)">✕</button>
+      </div>
+      <div class="grid sm:grid-cols-2 gap-4">
+        <div>
+          <label class="block text-sm font-medium">Name</label>
+          <input id="fName" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white" placeholder="e.g., Medium banana" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium">Calories per unit</label>
+          <input id="fCals" type="number" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white" placeholder="e.g., 105" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium">Unit label</label>
+          <input id="fUnit" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white" placeholder="e.g., piece / cup / 100g" />
+        </div>
+        <div class="flex items-end gap-2">
+          <button id="btnAddFood" class="px-3 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700">Add to library</button>
+          <span id="foodMsg" class="text-xs text-slate-500"></span>
+        </div>
+      </div>
+
+      <div class="mt-4">
+        <h4 class="text-sm font-medium mb-2">Items</h4>
+        <div id="foodList" class="grid gap-2 max-h-60 overflow-auto"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Estimator modal -->
+  <div id="estModal" class="fixed inset-0 bg-black/40 hidden items-center justify-center p-4">
+    <div class="w-full max-w-2xl rounded-2xl bg-white p-5 shadow-soft">
+      <div class="flex items-start justify-between mb-3">
+        <h3 class="text-xl font-semibold">Calorie estimator</h3>
+        <button class="text-slate-500" onclick="toggleModal('estModal',false)">✕</button>
+      </div>
+      <div class="grid gap-4">
+        <div class="rounded-xl border border-slate-200 p-3">
+          <div class="text-sm font-medium mb-2">By macros</div>
+          <div class="grid grid-cols-2 md:grid-cols-5 gap-3 items-end">
+            <input id="mCarb" type="number" class="px-3 py-2 rounded-xl border border-slate-200" placeholder="carb g" />
+            <input id="mProtein" type="number" class="px-3 py-2 rounded-xl border border-slate-200" placeholder="protein g" />
+            <input id="mFat" type="number" class="px-3 py-2 rounded-xl border border-slate-200" placeholder="fat g" />
+            <input id="mAlcohol" type="number" class="px-3 py-2 rounded-xl border border-slate-200" placeholder="alcohol g" />
+            <button class="px-3 py-2 rounded-xl bg-slate-900 text-white" onclick="calcMacros()">Estimate</button>
+          </div>
+          <div id="mOut" class="text-xs text-slate-600 mt-2"></div>
+        </div>
+        <div class="rounded-xl border border-slate-200 p-3">
+          <div class="text-sm font-medium mb-2">Per 100g</div>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
+            <input id="p100Cals" type="number" class="px-3 py-2 rounded-xl border border-slate-200" placeholder="kcal / 100g" />
+            <input id="p100Grams" type="number" class="px-3 py-2 rounded-xl border border-slate-200" placeholder="grams eaten" />
+            <button class="px-3 py-2 rounded-xl bg-slate-900 text-white" onclick="calcPer100()">Estimate</button>
+            <div id="p100Out" class="text-xs text-slate-600"></div>
+          </div>
+        </div>
+        <div class="text-xs text-slate-500">These are rough estimates. When possible, prefer labels or nutrition databases, or ask ChatGPT and store results in your library.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- About modal -->
+  <div id="aboutModal" class="fixed inset-0 bg-black/40 hidden items-center justify-center p-4">
+    <div class="w-full max-w-xl rounded-2xl bg-white p-5 shadow-soft">
+      <div class="flex items-start justify-between mb-3">
+        <h3 class="text-xl font-semibold">About CalTrack</h3>
+        <button class="text-slate-500" onclick="toggleModal('aboutModal',false)">✕</button>
+      </div>
+      <div class="prose prose-sm max-w-none">
+        <p>CalTrack is a lightweight, private tracker built for travel and simplicity. Everything is saved in your browser. Use Export/Import (JSON) to sync between laptop & phone or keep backups. You can host this as a single <code>index.html</code> file on GitHub Pages.</p>
+        <ul>
+          <li>Quick‑add foods and store frequent items in your Food Library.</li>
+          <li>Set your calorie target band (e.g., 1800–2000 kcal).</li>
+          <li>Track weight and compare to a rough projection from your TDEE.</li>
+        </ul>
+        <p class="text-slate-500">Not medical advice. If you have health conditions, consult a clinician.</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ======= State =======
+    const SKEY = 'caltrack_v1';
+    const todayISO = () => new Date().toISOString().slice(0,10);
+
+    const defaultState = () => ({
+      settings: {
+        sex: 'male', age: 30, heightCm: 175, weightKg: 80,
+        activity: 1.55, targetMin: 1800, targetMax: 2000, tdeeOverride: null
+      },
+      entries: [], // {id, date:'YYYY-MM-DD', name, calories}
+      weights: [], // {date:'YYYY-MM-DD', kg}
+      foods: [ // a few handy starters
+        {name:'Medium banana', calsPerUnit:105, unit:'piece'},
+        {name:'Large egg', calsPerUnit:78, unit:'piece'},
+        {name:'Olive oil', calsPerUnit:119, unit:'tbsp'},
+        {name:'Cooked rice', calsPerUnit:206, unit:'cup'},
+        {name:'Chicken breast (100g)', calsPerUnit:165, unit:'100g'},
+        {name:'Apple (medium)', calsPerUnit:95, unit:'piece'},
+        {name:'Latte (16 oz)', calsPerUnit:190, unit:'cup'}
+      ]
+    });
+
+    function load(){
+      try { return JSON.parse(localStorage.getItem(SKEY)) || defaultState(); }
+      catch { return defaultState(); }
+    }
+    function save(){ localStorage.setItem(SKEY, JSON.stringify(state)); }
+    let state = load();
+
+    // ======= Utils =======
+    function uid(){ return Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4); }
+    function groupByDay(entries){
+      const m = new Map();
+      entries.forEach(e=>{ m.set(e.date, (m.get(e.date)||0) + Number(e.calories||0)); });
+      return m;
+    }
+    function dateRange(startISO, endISO){
+      const out=[]; let d=new Date(startISO); const end=new Date(endISO);
+      while(d<=end){ out.push(d.toISOString().slice(0,10)); d.setDate(d.getDate()+1); }
+      return out;
+    }
+
+    // ======= TDEE & Projection =======
+    function calcTDEE(){
+      const s = state.settings; if(s.tdeeOverride) return Number(s.tdeeOverride);
+      const w = Number(s.weightKg), h = Number(s.heightCm), a = Number(s.age);
+      const bmr = s.sex==='male' ? (10*w + 6.25*h - 5*a + 5) : (10*w + 6.25*h - 5*a - 161);
+      return Math.round(bmr * Number(s.activity));
+    }
+    function projectedWeights(){
+      const tdee = calcTDEE();
+      const allDays = allTrackedDays();
+      const daily = groupByDay(state.entries);
+      const kPerKg = 7700; // kcal per kg
+      let baseW = baseWeight();
+      let cum = 0;
+      const points = [];
+      allDays.forEach(d=>{
+        const intake = daily.get(d)||0;
+        const bal = tdee - intake; // positive if deficit
+        cum += bal;
+        const proj = baseW - (cum / kPerKg);
+        points.push({d, kg: Number(proj.toFixed(2))});
+      });
+      return points;
+    }
+    function baseWeight(){
+      if(state.weights.length>0){
+        const sorted = [...state.weights].sort((a,b)=>a.date.localeCompare(b.date));
+        return Number(sorted[0].kg);
+      }
+      return Number(state.settings.weightKg||70);
+    }
+    function allTrackedDays(){
+      const dates = [ ...state.entries.map(e=>e.date), ...state.weights.map(w=>w.date), todayISO() ];
+      const min = dates.reduce((a,b)=>a<b?a:b, todayISO());
+      const max = dates.reduce((a,b)=>a>b?a:b, todayISO());
+      return dateRange(min, max);
+    }
+
+    // ======= Rendering =======
+    const todayListEl = document.getElementById('todayList');
+    const todayTotalsEl = document.getElementById('todayTotals');
+    const statsEl = document.getElementById('stats');
+    let calChart, weightChart;
+
+    function renderToday(){
+      const day = document.getElementById('qaDate').value || todayISO();
+      const items = state.entries.filter(e=>e.date===day);
+      todayListEl.innerHTML = items.map(e=> `
+        <li class="py-2 flex items-center justify-between">
+          <div>
+            <div class="text-sm">${escapeHtml(e.name||'Food')}</div>
+            <div class="text-xs text-slate-500">${e.calories} kcal</div>
+          </div>
+          <button class="text-slate-500 hover:text-red-600" onclick="delEntry('${e.id}')">Delete</button>
+        </li>`).join('');
+      const total = items.reduce((a,b)=>a+Number(b.calories||0),0);
+      todayTotalsEl.textContent = `${total} kcal`; // band color handled in chart
+    }
+
+    function renderCalChart(){
+      const days = dateRange(daysAgoISO(13), todayISO());
+      const daily = groupByDay(state.entries);
+      const data = days.map(d=> daily.get(d)||0);
+      const ctx = document.getElementById('calChart');
+      if(calChart) calChart.destroy();
+      calChart = new Chart(ctx, {
+        type:'bar',
+        data:{
+          labels: days,
+          datasets:[
+            { label:'Daily kcal', data, borderWidth:1 }
+            ,{ label:'Target min', data: days.map(_=>state.settings.targetMin||1800), type:'line', borderDash:[6,6], pointRadius:0 }
+            ,{ label:'Target max', data: days.map(_=>state.settings.targetMax||2000), type:'line', borderDash:[6,6], pointRadius:0 }
+          ]
+        },
+        options:{
+          responsive:true,
+          scales:{ x:{ ticks:{ maxRotation:0 }, grid:{ display:false } }, y:{ beginAtZero:true } },
+          plugins:{ legend:{ display:true } }
+        }
+      });
+    }
+
+    function daysAgoISO(n){ const d=new Date(); d.setDate(d.getDate()-n); return d.toISOString().slice(0,10); }
+
+    function renderWeightChart(){
+      const days = allTrackedDays();
+      const actualMap = new Map(state.weights.map(w=>[w.date, Number(w.kg)]));
+      const actual = days.map(d=> actualMap.get(d) ?? null);
+      const projPts = projectedWeights();
+      const projMap = new Map(projPts.map(p=>[p.d, p.kg]));
+      const proj = days.map(d=> projMap.get(d));
+      const ctx = document.getElementById('weightChart');
+      if(weightChart) weightChart.destroy();
+      weightChart = new Chart(ctx, {
+        type:'line',
+        data:{ labels: days, datasets:[
+          { label:'Actual (kg)', data: actual, spanGaps:true },
+          { label:'Projected (kg)', data: proj, borderDash:[6,6], spanGaps:true }
+        ]},
+        options:{ responsive:true, plugins:{ legend:{ display:true }}, scales:{ x:{ grid:{display:false} } } }
+      });
+    }
+
+    function renderStats(){
+      const days = dateRange(daysAgoISO(6), todayISO());
+      const daily = groupByDay(state.entries);
+      const vals = days.map(d=> daily.get(d)||0);
+      const avg7 = vals.reduce((a,b)=>a+b,0)/Math.max(vals.length,1);
+      const under = vals.filter(v=> v>= (state.settings.targetMin||1800) && v<= (state.settings.targetMax||2000)).length;
+      const tdee = calcTDEE();
+      const last7Def = vals.reduce((a,b)=> a + (tdee-b), 0);
+      const estKg = last7Def/7700;
+
+      // streak inside band
+      let streak=0; for(let i=vals.length-1;i>=0;i--){ const v=vals[i]; if(v>= (state.settings.targetMin||1800) && v<= (state.settings.targetMax||2000)) streak++; else break; }
+
+      statsEl.innerHTML = `
+        <div class="text-slate-500">7‑day avg</div><div class="font-medium">${Math.round(avg7)} kcal</div>
+        <div class="text-slate-500">Days in band (7d)</div><div class="font-medium">${under} / 7</div>
+        <div class="text-slate-500">Current TDEE</div><div class="font-medium">${tdee} kcal/day</div>
+        <div class="text-slate-500">7‑day balance</div><div class="font-medium">${Math.round(last7Def)} kcal (${estKg>0?'-':''}${estKg.toFixed(2)} kg)</div>
+        <div class="text-slate-500">Streak in band</div><div class="font-medium">${streak} day(s)</div>`;
+    }
+
+    function escapeHtml(s){ return (s||'').replace(/[&<>"']/g, m=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[m])); }
+
+    // ======= Actions =======
+    function addEntry(name, calories, date){
+      if(!calories || calories<=0) return;
+      state.entries.push({ id: uid(), name: name||'', calories: Number(calories), date: date||todayISO() });
+      save();
+      renderAll();
+    }
+    function delEntry(id){ state.entries = state.entries.filter(e=>e.id!==id); save(); renderAll(); }
+    function addWeight(kg, date){ if(!kg) return; state.weights.push({kg:Number(kg), date:date||todayISO()}); save(); renderAll(); }
+
+    function toggleModal(id, show){ const el=document.getElementById(id); el.classList.toggle('hidden', !show); el.classList.toggle('flex', !!show); }
+
+    function openSettings(){
+      const s = state.settings; 
+      document.getElementById('sSex').value = s.sex;
+      document.getElementById('sAge').value = s.age;
+      document.getElementById('sHeight').value = s.heightCm;
+      document.getElementById('sWeight').value = s.weightKg;
+      document.getElementById('sActivity').value = s.activity;
+      document.getElementById('sTargetMin').value = s.targetMin;
+      document.getElementById('sTargetMax').value = s.targetMax;
+      document.getElementById('sTDEE').value = s.tdeeOverride||'';
+      toggleModal('settingsModal', true);
+    }
+
+    function saveSettings(){
+      const s = state.settings;
+      s.sex = document.getElementById('sSex').value;
+      s.age = Number(document.getElementById('sAge').value||s.age);
+      s.heightCm = Number(document.getElementById('sHeight').value||s.heightCm);
+      s.weightKg = Number(document.getElementById('sWeight').value||s.weightKg);
+      s.activity = Number(document.getElementById('sActivity').value||s.activity);
+      s.targetMin = Number(document.getElementById('sTargetMin').value||s.targetMin);
+      s.targetMax = Number(document.getElementById('sTargetMax').value||s.targetMax);
+      s.tdeeOverride = document.getElementById('sTDEE').value ? Number(document.getElementById('sTDEE').value) : null;
+      save();
+      toggleModal('settingsModal', false);
+      renderAll();
+    }
+
+    function openFoodLib(){ renderFoodList(); toggleModal('foodModal', true); }
+    function addFood(){
+      const n = document.getElementById('fName').value.trim();
+      const c = Number(document.getElementById('fCals').value);
+      const u = document.getElementById('fUnit').value.trim()||'unit';
+      if(!n || !c) { document.getElementById('foodMsg').textContent = 'Name & calories required'; return; }
+      state.foods.push({name:n, calsPerUnit:c, unit:u}); save();
+      document.getElementById('fName').value = ''; document.getElementById('fCals').value=''; document.getElementById('fUnit').value='';
+      document.getElementById('foodMsg').textContent = 'Added!';
+      renderFoodList();
+    }
+    function renderFoodList(){
+      const container = document.getElementById('foodList');
+      container.innerHTML = state.foods.map((f,i)=>`
+        <div class="flex items-center justify-between rounded-xl border border-slate-200 p-2">
+          <div class="text-sm">${escapeHtml(f.name)} <span class="text-slate-500">• ${f.calsPerUnit} kcal / ${escapeHtml(f.unit)}</span></div>
+          <div class="flex gap-2">
+            <button class="text-xs px-2 py-1 rounded-lg bg-slate-900 text-white" onclick="useFood(${i})">Use</button>
+            <button class="text-xs px-2 py-1 rounded-lg border" onclick="deleteFood(${i})">Delete</button>
+          </div>
+        </div>`).join('');
+    }
+    function useFood(idx){
+      const f = state.foods[idx];
+      document.getElementById('qaName').value = f.name;
+      document.getElementById('qaCals').value = f.calsPerUnit;
+      toggleModal('foodModal', false);
+    }
+    function deleteFood(idx){ state.foods.splice(idx,1); save(); renderFoodList(); }
+
+    function calcMacros(){
+      const c = Number(document.getElementById('mCarb').value||0);
+      const p = Number(document.getElementById('mProtein').value||0);
+      const f = Number(document.getElementById('mFat').value||0);
+      const a = Number(document.getElementById('mAlcohol').value||0);
+      const kcal = c*4 + p*4 + f*9 + a*7;
+      document.getElementById('mOut').textContent = `${Math.round(kcal)} kcal`;
+    }
+    function calcPer100(){
+      const per100 = Number(document.getElementById('p100Cals').value||0);
+      const grams = Number(document.getElementById('p100Grams').value||0);
+      const kcal = per100 * grams / 100;
+      document.getElementById('p100Out').textContent = `${Math.round(kcal)} kcal`;
+    }
+
+    function exportJSON(){
+      const blob = new Blob([JSON.stringify(state, null, 2)], {type:'application/json'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `caltrack-${new Date().toISOString().slice(0,10)}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    function importJSON(file){
+      const reader = new FileReader();
+      reader.onload = e => { try { state = JSON.parse(e.target.result); save(); renderAll(); } catch { alert('Invalid JSON'); } };
+      reader.readAsText(file);
+    }
+
+    function renderAll(){
+      // ensure defaults
+      document.getElementById('qaDate').value ||= todayISO();
+      document.getElementById('wDate').value ||= todayISO();
+      renderToday();
+      renderCalChart();
+      renderWeightChart();
+      renderStats();
+    }
+
+    // ======= Event wiring =======
+    document.getElementById('btnQuickAdd').addEventListener('click', ()=>{
+      const n = document.getElementById('qaName').value.trim();
+      const c = Number(document.getElementById('qaCals').value);
+      const d = document.getElementById('qaDate').value || todayISO();
+      addEntry(n, c, d);
+      document.getElementById('qaName').value=''; document.getElementById('qaCals').value='';
+    });
+    document.getElementById('btnAddWeight').addEventListener('click', ()=>{
+      addWeight(document.getElementById('wVal').value, document.getElementById('wDate').value||todayISO());
+      document.getElementById('wVal').value='';
+    });
+    document.getElementById('btnSettings').addEventListener('click', openSettings);
+    document.getElementById('btnSaveSettings').addEventListener('click', saveSettings);
+    document.getElementById('btnFoodLib').addEventListener('click', openFoodLib);
+    document.getElementById('btnAddFood').addEventListener('click', addFood);
+    document.getElementById('btnExport').addEventListener('click', exportJSON);
+    document.getElementById('fileImport').addEventListener('change', (e)=>{ if(e.target.files[0]) importJSON(e.target.files[0]); e.target.value=null; });
+    document.getElementById('aboutLink').addEventListener('click', (e)=>{e.preventDefault(); toggleModal('aboutModal', true);});
+    document.getElementById('openEstimator').addEventListener('click', ()=> toggleModal('estModal', true));
+
+    // Initialize
+    document.getElementById('qaDate').value = todayISO();
+    document.getElementById('wDate').value = todayISO();
+    renderAll();
+  </script>
+</body>
+</html>
+
