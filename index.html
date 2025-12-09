@@ -23,7 +23,7 @@
     <header class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
         <h1 class="text-3xl font-semibold tracking-tight">CalTrack</h1>
-        <p class="text-sm text-slate-600">Private, ad‑free calorie & weight tracker. Data stays in your browser. Export/Import to sync devices.</p>
+        <p class="text-sm text-slate-600">Private, ad-free calorie & weight tracker. Data stays in your browser. Export/Import to sync devices.</p>
       </div>
       <div class="flex gap-2">
         <button id="btnSettings" class="px-3 py-2 rounded-xl bg-slate-900 text-white hover:opacity-90 shadow-soft">Settings</button>
@@ -54,7 +54,7 @@
           <button id="btnFoodLib" class="px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100">Food lib</button>
         </div>
       </div>
-      <p class="text-xs text-slate-500">Tip: If you don't know calories, click <span class="underline cursor-pointer" id="openEstimator">Estimator</span> or ask ChatGPT, then store it in your Food Library for one‑tap reuse.</p>
+      <p class="text-xs text-slate-500">Tip: If you don't know calories, click <span class="underline cursor-pointer" id="openEstimator">Estimator</span> or ask ChatGPT, then store it in your Food Library for one-tap reuse.</p>
     </section>
 
     <!-- Today card and list -->
@@ -92,7 +92,7 @@
           <!-- filled by JS -->
         </div>
         <div class="mt-4 text-xs text-slate-500">
-          Predicted weight uses Mifflin‑St Jeor TDEE and converts daily calorie balance to kg via ~7700 kcal/kg. This is a rough model—real-world weight fluctuates.
+          Predicted weight uses Mifflin-St Jeor TDEE and converts daily calorie balance to kg via ~7700 kcal/kg. This is a rough model—real-world weight fluctuates.
         </div>
       </div>
     </section>
@@ -155,6 +155,32 @@
           <input id="sTDEE" type="number" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white" placeholder="If set, prediction uses this instead of formula" />
         </div>
       </div>
+
+      <!-- Danger zone: reset -->
+      <div class="mt-4 border-t border-slate-200 pt-3 space-y-2">
+        <div class="text-xs font-semibold text-red-600 uppercase tracking-wide">Reset data</div>
+        <p class="text-xs text-slate-500">
+          If you took a long break or logged incorrect values, you can wipe tracking data and start fresh.
+        </p>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <button
+            id="btnSoftReset"
+            class="px-3 py-2 rounded-xl border border-red-200 text-red-700 text-xs sm:text-sm hover:bg-red-50 text-left flex-1"
+          >
+            Clear entries &amp; weights
+            <div class="mt-0.5 text-[11px] text-slate-500">
+              Keeps your settings and food library. Deletes all logged days and weight entries.
+            </div>
+          </button>
+          <button
+            id="btnFullReset"
+            class="px-3 py-2 rounded-xl border border-red-300 bg-red-50 text-red-800 text-xs sm:text-sm hover:bg-red-100"
+          >
+            Full reset
+          </button>
+        </div>
+      </div>
+
       <div class="mt-5 flex justify-end gap-2">
         <button class="px-3 py-2 rounded-xl border border-slate-200" onclick="toggleModal('settingsModal',false)">Cancel</button>
         <button id="btnSaveSettings" class="px-3 py-2 rounded-xl bg-slate-900 text-white">Save</button>
@@ -238,7 +264,7 @@
       <div class="prose prose-sm max-w-none">
         <p>CalTrack is a lightweight, private tracker built for travel and simplicity. Everything is saved in your browser. Use Export/Import (JSON) to sync between laptop & phone or keep backups. You can host this as a single <code>index.html</code> file on GitHub Pages.</p>
         <ul>
-          <li>Quick‑add foods and store frequent items in your Food Library.</li>
+          <li>Quick-add foods and store frequent items in your Food Library.</li>
           <li>Set your calorie target band (e.g., 1800–2000 kcal).</li>
           <li>Track weight and compare to a rough projection from your TDEE.</li>
         </ul>
@@ -297,21 +323,26 @@
       const bmr = s.sex==='male' ? (10*w + 6.25*h - 5*a + 5) : (10*w + 6.25*h - 5*a - 161);
       return Math.round(bmr * Number(s.activity));
     }
-    function projectedWeights(){
+    function projectedWeights() {
       const tdee = calcTDEE();
       const allDays = allTrackedDays();
       const daily = groupByDay(state.entries);
       const kPerKg = 7700; // kcal per kg
-      let baseW = baseWeight();
+      const baseW = baseWeight();
       let cum = 0;
       const points = [];
-      allDays.forEach(d=>{
-        const intake = daily.get(d)||0;
-        const bal = tdee - intake; // positive if deficit
-        cum += bal;
+
+      allDays.forEach(d => {
+        // Only change the cumulative balance on days you actually logged something.
+        if (daily.has(d)) {
+          const intake = daily.get(d) || 0;
+          const bal = tdee - intake; // >0 deficit, <0 surplus
+          cum += bal;
+        }
         const proj = baseW - (cum / kPerKg);
-        points.push({d, kg: Number(proj.toFixed(2))});
+        points.push({ d, kg: Number(proj.toFixed(2)) });
       });
+
       return points;
     }
     function baseWeight(){
@@ -360,9 +391,9 @@
         data:{
           labels: days,
           datasets:[
-            { label:'Daily kcal', data, borderWidth:1 }
-            ,{ label:'Target min', data: days.map(_=>state.settings.targetMin||1800), type:'line', borderDash:[6,6], pointRadius:0 }
-            ,{ label:'Target max', data: days.map(_=>state.settings.targetMax||2000), type:'line', borderDash:[6,6], pointRadius:0 }
+            { label:'Daily kcal', data, borderWidth:1 },
+            { label:'Target min', data: days.map(_=>state.settings.targetMin||1800), type:'line', borderDash:[6,6], pointRadius:0 },
+            { label:'Target max', data: days.map(_=>state.settings.targetMax||2000), type:'line', borderDash:[6,6], pointRadius:0 }
           ]
         },
         options:{
@@ -408,10 +439,10 @@
       let streak=0; for(let i=vals.length-1;i>=0;i--){ const v=vals[i]; if(v>= (state.settings.targetMin||1800) && v<= (state.settings.targetMax||2000)) streak++; else break; }
 
       statsEl.innerHTML = `
-        <div class="text-slate-500">7‑day avg</div><div class="font-medium">${Math.round(avg7)} kcal</div>
+        <div class="text-slate-500">7-day avg</div><div class="font-medium">${Math.round(avg7)} kcal</div>
         <div class="text-slate-500">Days in band (7d)</div><div class="font-medium">${under} / 7</div>
         <div class="text-slate-500">Current TDEE</div><div class="font-medium">${tdee} kcal/day</div>
-        <div class="text-slate-500">7‑day balance</div><div class="font-medium">${Math.round(last7Def)} kcal (${estKg>0?'-':''}${estKg.toFixed(2)} kg)</div>
+        <div class="text-slate-500">7-day balance</div><div class="font-medium">${Math.round(last7Def)} kcal (${estKg>0?'-':''}${estKg.toFixed(2)} kg)</div>
         <div class="text-slate-500">Streak in band</div><div class="font-medium">${streak} day(s)</div>`;
     }
 
@@ -517,6 +548,21 @@
       reader.readAsText(file);
     }
 
+    function softReset() {
+      if (!confirm('Clear all logged calories and weight entries? This cannot be undone.')) return;
+      state.entries = [];
+      state.weights = [];
+      save();
+      renderAll();
+    }
+
+    function fullReset() {
+      if (!confirm('Full reset: delete ALL data (settings, food library, entries, weights) and restore defaults?')) return;
+      state = defaultState();
+      save();
+      renderAll();
+    }
+
     function renderAll(){
       // ensure defaults
       document.getElementById('qaDate').value ||= todayISO();
@@ -547,6 +593,8 @@
     document.getElementById('fileImport').addEventListener('change', (e)=>{ if(e.target.files[0]) importJSON(e.target.files[0]); e.target.value=null; });
     document.getElementById('aboutLink').addEventListener('click', (e)=>{e.preventDefault(); toggleModal('aboutModal', true);});
     document.getElementById('openEstimator').addEventListener('click', ()=> toggleModal('estModal', true));
+    document.getElementById('btnSoftReset').addEventListener('click', softReset);
+    document.getElementById('btnFullReset').addEventListener('click', fullReset);
 
     // Initialize
     document.getElementById('qaDate').value = todayISO();
