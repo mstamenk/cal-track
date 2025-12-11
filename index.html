@@ -51,7 +51,7 @@
         </div>
         <div class="md:col-span-2 flex gap-2">
           <button id="btnQuickAdd" class="w-full px-3 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700">Add</button>
-          <button id="btnFoodLib" class="px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100">Food lib</button>
+          <button id="btnFoodLib" class="px-4 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 whitespace-nowrap min-w-24">Food lib</button>
         </div>
       </div>
       <p class="text-xs text-slate-500">Tip: If you don't know calories, click <span class="underline cursor-pointer" id="openEstimator">Estimator</span> or ask ChatGPT, then store it in your Food Library for one-tap reuse.</p>
@@ -88,11 +88,25 @@
 
       <div class="rounded-2xl bg-white border border-slate-200 p-4 shadow-soft">
         <h2 class="text-lg font-medium mb-2">Stats</h2>
+
+        <!-- Apple Watch activity input -->
+        <div class="mb-3">
+          <label class="block text-xs font-medium text-slate-600 mb-1">Activity calories (Apple Watch)</label>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input id="aDate" type="date" class="px-3 py-2 rounded-xl border border-slate-200 bg-white sm:w-40" />
+            <input id="aKcal" type="number" class="px-3 py-2 rounded-xl border border-slate-200 bg-white sm:flex-1" placeholder="e.g., 800" />
+            <button id="btnSaveActivity" class="px-3 py-2 rounded-xl bg-slate-900 text-white hover:opacity-90 text-sm">Save</button>
+          </div>
+          <p class="mt-1 text-[11px] text-slate-500">
+            If you log a value for a day, the model adjusts your TDEE for that date. If you leave it empty, it assumes your default active calories from Settings (e.g. 800 kcal/day).
+          </p>
+        </div>
+
         <div id="stats" class="text-sm text-slate-700 grid grid-cols-2 gap-y-2">
           <!-- filled by JS -->
         </div>
         <div class="mt-4 text-xs text-slate-500">
-          Predicted weight uses Mifflin-St Jeor TDEE and converts daily calorie balance to kg via ~7700 kcal/kg. This is a rough model—real-world weight fluctuates.
+          Predicted weight uses your TDEE (Mifflin–St Jeor plus activity, adjusted by Apple Watch when available) and converts daily calorie balance to kg via ~7700 kcal/kg. This is a rough model—real-world weight fluctuates.
         </div>
       </div>
     </section>
@@ -139,6 +153,13 @@
             <option value="1.725">Very active (x1.725)</option>
             <option value="1.9">Athlete (x1.9)</option>
           </select>
+        </div>
+        <div>
+          <label class="block text-sm font-medium">Default active kcal/day</label>
+          <input id="sActiveKcal" type="number" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white" placeholder="e.g., 800" />
+          <p class="mt-1 text-[11px] text-slate-500">
+            Baseline activity used when no Apple Watch value is logged.
+          </p>
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
@@ -281,7 +302,8 @@
     const defaultState = () => ({
       settings: {
         sex: 'male', age: 30, heightCm: 175, weightKg: 80,
-        activity: 1.55, targetMin: 1800, targetMax: 2000, tdeeOverride: null
+        activity: 1.55, targetMin: 1800, targetMax: 2000, tdeeOverride: null,
+        activityActiveKcalDefault: 800
       },
       entries: [], // {id, date:'YYYY-MM-DD', name, calories}
       weights: [], // {date:'YYYY-MM-DD', kg}
@@ -293,7 +315,8 @@
         {name:'Chicken breast (100g)', calsPerUnit:165, unit:'100g'},
         {name:'Apple (medium)', calsPerUnit:95, unit:'piece'},
         {name:'Latte (16 oz)', calsPerUnit:190, unit:'cup'}
-      ]
+      ],
+      activity: [] // {date:'YYYY-MM-DD', activeKcal}
     });
 
     function load(){
@@ -302,6 +325,7 @@
     }
     function save(){ localStorage.setItem(SKEY, JSON.stringify(state)); }
     let state = load();
+    if (!Array.isArray(state.activity)) state.activity = [];
 
     // ======= Utils =======
     function uid(){ return Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4); }
@@ -316,15 +340,31 @@
       return out;
     }
 
-    // ======= TDEE & Projection =======
-    function calcTDEE(){
-      const s = state.settings; if(s.tdeeOverride) return Number(s.tdeeOverride);
+    // ======= TDEE, Apple Watch & Projection =======
+    function calcBaseTDEE(){
+      const s = state.settings;
+      if (s.tdeeOverride) return Number(s.tdeeOverride);
       const w = Number(s.weightKg), h = Number(s.heightCm), a = Number(s.age);
       const bmr = s.sex==='male' ? (10*w + 6.25*h - 5*a + 5) : (10*w + 6.25*h - 5*a - 161);
       return Math.round(bmr * Number(s.activity));
     }
+    function getActiveKcal(date){
+      if (!state.activity) state.activity = [];
+      const entry = state.activity.find(a => a.date === date);
+      if (entry && typeof entry.activeKcal === 'number') return entry.activeKcal;
+      return Number(state.settings.activityActiveKcalDefault || 800);
+    }
+    function calcTDEEForDay(date){
+      const base = calcBaseTDEE();
+      const baselineActive = Number(state.settings.activityActiveKcalDefault || 800);
+      const active = getActiveKcal(date);
+      const delta = active - baselineActive;
+      return base + delta;
+    }
+    function calcTDEE(){
+      return calcTDEEForDay(todayISO());
+    }
     function projectedWeights() {
-      const tdee = calcTDEE();
       const allDays = allTrackedDays();
       const daily = groupByDay(state.entries);
       const kPerKg = 7700; // kcal per kg
@@ -336,7 +376,8 @@
         // Only change the cumulative balance on days you actually logged something.
         if (daily.has(d)) {
           const intake = daily.get(d) || 0;
-          const bal = tdee - intake; // >0 deficit, <0 surplus
+          const tdeeDay = calcTDEEForDay(d);
+          const bal = tdeeDay - intake; // >0 deficit, <0 surplus
           cum += bal;
         }
         const proj = baseW - (cum / kPerKg);
@@ -431,8 +472,12 @@
       const vals = days.map(d=> daily.get(d)||0);
       const avg7 = vals.reduce((a,b)=>a+b,0)/Math.max(vals.length,1);
       const under = vals.filter(v=> v>= (state.settings.targetMin||1800) && v<= (state.settings.targetMax||2000)).length;
-      const tdee = calcTDEE();
-      const last7Def = vals.reduce((a,b)=> a + (tdee-b), 0);
+      const tdeeToday = calcTDEE();
+      const last7Def = days.reduce((sum, d, idx)=> {
+        const intake = vals[idx];
+        const tdeeDay = calcTDEEForDay(d);
+        return sum + (tdeeDay - intake);
+      }, 0);
       const estKg = last7Def/7700;
 
       // streak inside band
@@ -441,7 +486,7 @@
       statsEl.innerHTML = `
         <div class="text-slate-500">7-day avg</div><div class="font-medium">${Math.round(avg7)} kcal</div>
         <div class="text-slate-500">Days in band (7d)</div><div class="font-medium">${under} / 7</div>
-        <div class="text-slate-500">Current TDEE</div><div class="font-medium">${tdee} kcal/day</div>
+        <div class="text-slate-500">Current TDEE (today)</div><div class="font-medium">${Math.round(tdeeToday)} kcal/day</div>
         <div class="text-slate-500">7-day balance</div><div class="font-medium">${Math.round(last7Def)} kcal (${estKg>0?'-':''}${estKg.toFixed(2)} kg)</div>
         <div class="text-slate-500">Streak in band</div><div class="font-medium">${streak} day(s)</div>`;
     }
@@ -458,15 +503,27 @@
     function delEntry(id){ state.entries = state.entries.filter(e=>e.id!==id); save(); renderAll(); }
     function addWeight(kg, date){ if(!kg) return; state.weights.push({kg:Number(kg), date:date||todayISO()}); save(); renderAll(); }
 
+    function setActivityForDay(date, activeKcal){
+      if(!date || !activeKcal) return;
+      if (!state.activity) state.activity = [];
+      const value = Number(activeKcal);
+      const idx = state.activity.findIndex(a => a.date === date);
+      if (idx >= 0) state.activity[idx].activeKcal = value;
+      else state.activity.push({date, activeKcal: value});
+      save();
+      renderAll();
+    }
+
     function toggleModal(id, show){ const el=document.getElementById(id); el.classList.toggle('hidden', !show); el.classList.toggle('flex', !!show); }
 
     function openSettings(){
-      const s = state.settings; 
+      const s = state.settings;
       document.getElementById('sSex').value = s.sex;
       document.getElementById('sAge').value = s.age;
       document.getElementById('sHeight').value = s.heightCm;
       document.getElementById('sWeight').value = s.weightKg;
       document.getElementById('sActivity').value = s.activity;
+      document.getElementById('sActiveKcal').value = s.activityActiveKcalDefault ?? 800;
       document.getElementById('sTargetMin').value = s.targetMin;
       document.getElementById('sTargetMax').value = s.targetMax;
       document.getElementById('sTDEE').value = s.tdeeOverride||'';
@@ -480,6 +537,7 @@
       s.heightCm = Number(document.getElementById('sHeight').value||s.heightCm);
       s.weightKg = Number(document.getElementById('sWeight').value||s.weightKg);
       s.activity = Number(document.getElementById('sActivity').value||s.activity);
+      s.activityActiveKcalDefault = Number(document.getElementById('sActiveKcal').value || s.activityActiveKcalDefault || 800);
       s.targetMin = Number(document.getElementById('sTargetMin').value||s.targetMin);
       s.targetMax = Number(document.getElementById('sTargetMax').value||s.targetMax);
       s.tdeeOverride = document.getElementById('sTDEE').value ? Number(document.getElementById('sTDEE').value) : null;
@@ -544,7 +602,7 @@
 
     function importJSON(file){
       const reader = new FileReader();
-      reader.onload = e => { try { state = JSON.parse(e.target.result); save(); renderAll(); } catch { alert('Invalid JSON'); } };
+      reader.onload = e => { try { state = JSON.parse(e.target.result); if (!Array.isArray(state.activity)) state.activity = []; save(); renderAll(); } catch { alert('Invalid JSON'); } };
       reader.readAsText(file);
     }
 
@@ -567,6 +625,7 @@
       // ensure defaults
       document.getElementById('qaDate').value ||= todayISO();
       document.getElementById('wDate').value ||= todayISO();
+      document.getElementById('aDate').value ||= todayISO();
       renderToday();
       renderCalChart();
       renderWeightChart();
@@ -585,6 +644,13 @@
       addWeight(document.getElementById('wVal').value, document.getElementById('wDate').value||todayISO());
       document.getElementById('wVal').value='';
     });
+    document.getElementById('btnSaveActivity').addEventListener('click', ()=>{
+      const d = document.getElementById('aDate').value || todayISO();
+      const v = Number(document.getElementById('aKcal').value);
+      if (!v) return;
+      setActivityForDay(d, v);
+      document.getElementById('aKcal').value = '';
+    });
     document.getElementById('btnSettings').addEventListener('click', openSettings);
     document.getElementById('btnSaveSettings').addEventListener('click', saveSettings);
     document.getElementById('btnFoodLib').addEventListener('click', openFoodLib);
@@ -599,6 +665,7 @@
     // Initialize
     document.getElementById('qaDate').value = todayISO();
     document.getElementById('wDate').value = todayISO();
+    document.getElementById('aDate').value = todayISO();
     renderAll();
   </script>
 </body>
