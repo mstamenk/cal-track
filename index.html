@@ -454,15 +454,26 @@
       const projPts = projectedWeights();
       const projMap = new Map(projPts.map(p=>[p.d, p.kg]));
       const proj = days.map(d=> projMap.get(d));
+      const activeMap = new Map((state.activity || []).map(a=>[a.date, Number(a.activeKcal)]));
+      const active = days.map(d=> activeMap.get(d) ?? null);
       const ctx = document.getElementById('weightChart');
       if(weightChart) weightChart.destroy();
       weightChart = new Chart(ctx, {
         type:'line',
         data:{ labels: days, datasets:[
-          { label:'Actual (kg)', data: actual, spanGaps:true },
-          { label:'Projected (kg)', data: proj, borderDash:[6,6], spanGaps:true }
+          { label:'Actual (kg)', data: actual, spanGaps:true, yAxisID:'y' },
+          { label:'Projected (kg)', data: proj, borderDash:[6,6], spanGaps:true, yAxisID:'y' },
+          { label:'Active (kcal)', data: active, type:'bar', yAxisID:'y1' }
         ]},
-        options:{ responsive:true, plugins:{ legend:{ display:true }}, scales:{ x:{ grid:{display:false} } } }
+        options:{
+          responsive:true,
+          plugins:{ legend:{ display:true }},
+          scales:{
+            x:{ grid:{display:false} },
+            y:{ title:{ display:true, text:'kg' }, beginAtZero:false },
+            y1:{ position:'right', title:{ display:true, text:'kcal' }, beginAtZero:true, grid:{ drawOnChartArea:false } }
+          }
+        }
       });
     }
 
@@ -670,4 +681,3 @@
   </script>
 </body>
 </html>
-
